@@ -20,31 +20,33 @@ def equal(x, y):
     return 42 * (9 + 42) + 1 + 42 * min(x, y) + max(x, y)
 
 
-def comparisons():
+def comparisons(last=9, level=threshold):
     """One-way implications suffice: the trace uses only positive literals."""
     for x in range(42):
-        for d in range(1, 9):
-            yield [-threshold(x, d + 1), threshold(x, d)]
+        for d in range(1, last):
+            yield [-level(x, d + 1), level(x, d)]
     for a, b in combinations(range(42), 2):
         eq = equal(a, b)
         yield [-less(a, b), -less(b, a)]
         for x, y in [(a, b), (b, a)]:
             lt = less(x, y)
             yield [-lt, -eq]
-            yield [-lt, threshold(y, 1)]
-            yield [-lt, -threshold(x, 9)]
-            for d in range(1, 10):
-                yield [-eq, -threshold(x, d), threshold(y, d)]
-                if d < 9:
-                    yield [-lt, -threshold(x, d), threshold(y, d + 1)]
+            yield [-lt, level(y, 1)]
+            yield [-lt, -level(x, last)]
+            for d in range(1, last + 1):
+                yield [-eq, -level(x, d), level(y, d)]
+                if d < last:
+                    yield [-lt, -level(x, d), level(y, d + 1)]
 
 
-def rules(rows):
+def rules(rows, fallback=None):
     """The winner is unique. Every other cell is weaker or has a tie.
 
     Cell pairs seen as winner/competitor anywhere in this trace can never
     tie. Remove them, then keep just the inclusion-minimal sets of possible
     ties per (winner, competitor). A smaller set implies every superset.
+    An optional winner-specific fallback literal relaxes dominance only,
+    never uniqueness. Its caller must check that fallback separately.
     """
     different = [1 << i for i in range(42)]
     for w, *others in rows:
@@ -58,7 +60,8 @@ def rules(rows):
             ties[w, x].add(mask & ~different[x])
 
     for (w, x), choices in sorted(ties.items()):
-        if 0 in choices:
+        extra = [fallback[w]] if fallback and w in fallback else []
+        if 0 in choices and not extra:
             yield [less(w, x)]
             continue
         # The tie witnesses were eliminated for pairs with unequal values;
@@ -68,11 +71,15 @@ def rules(rows):
         for mask in sorted(choices, key=lambda m: (m.bit_count(), m)):
             if all(prev & mask != prev for prev in minimal):
                 minimal.append(mask)
-                yield [less(w, x)] + [equal(x, y) for y in range(42) if mask >> y & 1]
+                yield (
+                    [less(w, x)]
+                    + [equal(x, y) for y in range(42) if mask >> y & 1]
+                    + extra
+                )
 
 
-def profile(rows):
-    clauses = list(rules(rows))
+def profile(rows, fallback=None):
+    clauses = list(rules(rows, fallback))
     forward = reverse = 0
     for clause in clauses:
         if len(clause) == 1:

@@ -1,1 +1,4 @@
 python-sat==1.9.dev15
+# Only for the extended experiments (set cover in nearby.py, switch_cover.py, palette.py).
+scipy
+networkx
