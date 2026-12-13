@@ -204,6 +204,30 @@ def close_pairs(task):
     return results
 
 
+def pair_sweep(task):
+    """Every pair of edits of a grid, kept when it beats the LP prices.
+
+    The task is an original index, or (source index, 42 digits). Test the
+    priced entries first; most variants stop there.
+    """
+    i, code = (task, "".join(diagrams[task])) if isinstance(task, int) else task
+    seen = set()
+    hits = {}
+    for first in edits(code):
+        for grid in edits(first.decode()):
+            if grid in seen:
+                continue
+            seen.add(grid)
+            hard = tuple((p, f) for p, f, q in rare if play(grid, q, False) < 0)
+            if sum(price[p] for p in {p for p, _ in hard}) <= 1.00001:
+                continue
+            if hard not in hits:
+                rest = [(p, f) for p, f, q in easy if play(grid, q, False) < 0]
+                hits[hard] = i, grid.decode(), [*hard, *rest]
+    print(i, len(seen), "pairs,", len(hits), "useful", flush=True)
+    return list(hits.values())
+
+
 def extend(args, data):
     global price, rare, easy
     if args.keep_first:
@@ -239,8 +263,14 @@ def extend(args, data):
         for (key, i), choices in seeds.items()
         for _, code in sorted(set(choices), reverse=True)[: args.width]
     ]
+    work = close_pairs if args.near else improve
     if args.near:
         tasks = [(branches[p], "".join(diagrams[branches[p]]), p) for p in price]
+    if args.pairs:
+        tasks, work = range(len(diagrams)), pair_sweep
+    if args.around:
+        selected = json.loads((run / args.around / "selected.json").read_text())
+        tasks, work = [(i, code) for i, code, _ in selected], pair_sweep
     print(
         len(price),
         "priced entries;",
@@ -251,11 +281,7 @@ def extend(args, data):
         flush=True,
     )
     with mp.get_context("fork").Pool(args.jobs) as pool:
-        additions = [
-            x
-            for hits in pool.imap(close_pairs if args.near else improve, tasks)
-            for x in hits
-        ]
+        additions = [x for hits in pool.imap(work, tasks) for x in hits]
     print(len(additions), "new options", flush=True)
     write_json(run / f"{args.extend}.json", additions)
 
@@ -406,6 +432,10 @@ def main():
     parser.add_argument("--replay", type=Path)
     parser.add_argument("--extend")
     parser.add_argument("--near", action="store_true")
+    parser.add_argument(
+        "--pairs", action="store_true", help="every pair of edits of every grid"
+    )
+    parser.add_argument("--around", help="every pair of edits of a saved cover")
     parser.add_argument("--width", type=int, default=3)
     parser.add_argument("--keep-first", action="store_true")
     parser.add_argument("--include", nargs="*", default=[])
